@@ -1,0 +1,47 @@
+name: Автопостинг (Threads + Instagram + Telegram)
+
+# Запуск по расписанию (время в UTC). МСК = UTC+3.
+# 06:00, 11:00, 16:00 UTC = 09:00, 14:00, 19:00 по Москве — 3 поста в день.
+on:
+  schedule:
+    - cron: "0 6 * * *"
+    - cron: "0 11 * * *"
+    - cron: "0 16 * * *"
+  # Кнопка «Run workflow» для запуска вручную в любой момент:
+  workflow_dispatch:
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Забрать код
+        uses: actions/checkout@v4
+
+      - name: Установить Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Установить зависимости
+        run: pip install -r requirements.txt
+
+      - name: Сделать один пост
+        env:
+          # --- секреты (хранятся в Settings → Secrets репозитория) ---
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          AUTHOR_TELEGRAM: ${{ secrets.AUTHOR_TELEGRAM }}
+          # --- обычные настройки (не секретные) ---
+          GROQ_MODEL: llama-3.3-70b-versatile
+          IMAGE_PROBABILITY: "0.55"
+          AUTHOR_ROLE: "эксперт по автоматизации бизнеса и рутины с помощью нейросетей"
+          THREADS_ENABLED: "true"
+          INSTAGRAM_ENABLED: "true"
+          LINKEDIN_ENABLED: "false"
+          TELEGRAM_ENABLED: "true"
+        run: python main.py --once

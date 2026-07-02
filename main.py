@@ -1,0 +1,497 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+social-autopost — бесплатный аналог n8n-сценария «Автоматизация в Threads!».
+
+Что делает:
+  1. Случайно выбирает 1 из 4 тем и генерирует текст поста через Groq (бесплатно).
+  2. С вероятностью IMAGE_PROBABILITY делает картинку через Pollinations.ai (бесплатно).
+  3. Публикует пост в Threads и/или Instagram.
+  4. Дублирует пост в Telegram.
+  5. Ждёт случайный интервал (по умолчанию 29-70 мин) и повторяет.
+  6. Соблюдает ночную паузу.
+  7. При ошибке шлёт в Telegram сообщение «СБОЙ, ...».
+
+Запуск:  python main.py
+"""
+
+import os
+import sys
+import time
+import random
+import urllib.parse
+from datetime import datetime, time as dtime
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
+
+import requests
+
+
+# ------------------------------------------------------------------
+#  Загрузка .env (без сторонних библиотек)
+# ------------------------------------------------------------------
+def load_env(path=".env"):
+    if not os.path.exists(path):
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            os.environ.setdefault(key.strip(), value.strip())
+
+
+load_env()
+
+
+def env(key, default=""):
+    return os.environ.get(key, default).strip()
+
+
+def env_bool(key, default=False):
+    return env(key, str(default)).lower() in ("1", "true", "yes", "on")
+
+
+def env_float(key, default):
+    try:
+        return float(env(key, str(default)))
+    except ValueError:
+        return default
+
+
+def env_int(key, default):
+    try:
+        return int(env(key, str(default)))
+    except ValueError:
+        return default
+
+
+# ------------------------------------------------------------------
+#  Темы постов + позиционирование автора
+# ------------------------------------------------------------------
+def author_block():
+    """Кто автор и куда вести аудиторию (берётся из .env)."""
+    role = env("AUTHOR_ROLE",
+               "эксперт по автоматизации бизнеса и рутины с помощью нейросетей")
+    tg = env("AUTHOR_TELEGRAM")  # @username или ссылка t.me/...
+    promo = (
+        f"\n\nAbout the author: я {role}. "
+        "Naturally weave into the text my personal brand as an AI-automation expert "
+        "and softly invite the reader to my personal Telegram"
+    )
+    if tg:
+        promo += (
+            f" — insert this exact link verbatim into the text: {tg}. "
+            "Mention it once, organically, as the place where I show how to automate "
+            "things with neural networks and earn on it. Do NOT make it look like a "
+            "spammy ad — make the reader feel they want to go there themselves."
+        )
+    else:
+        promo += (
+            ". Mention my Telegram channel from the profile header once, organically, "
+            "as the place where I show how to automate with neural networks. Not spammy."
+        )
+    return promo
+
+
+def base_prompt(lang="ru"):
+    """Базовая инструкция копирайтеру. lang: 'ru' или 'en'."""
+    if lang == "en":
+        lang_rules = (
+            "Be human, not formal; you can break the fourth wall and address the "
+            "reader as 'you'. Write everything in English."
+        )
+    else:
+        lang_rules = (
+            "Be human, not formal, you can break the fourth wall and refer to the "
+            "reader as 'ты'. Write everything in Russian."
+        )
+    return (
+        "Create a text that begins with a vivid, provocative phrase that elicits an "
+        "immediate emotional response and prompts action (comment, like, repost, save). "
+        "Use a sharp, bold tone, touch on a taboo topic, a common myth or a painful "
+        "societal issue. Present the idea so the reader either strongly agrees or is "
+        "outraged from the very first words. Add an unexpected twist or an intriguing "
+        "question that compels them to read to the end. " + lang_rules + " "
+        "No more than 498 characters. Do not use emojis "
+        "(only very rarely if truly on topic). Do not use '*' and do not wrap the text "
+        "in quotes. Output ONLY the finished post text, nothing else.\n\nTopic:\n"
+    )
+
+# Темы. Во всех автор подаётся как автоматизатор нейросетей + ведём в личный ТГ.
+TOPIC_THEMES = [
+    "AI, money, business, automating business processes with neural networks, "
+    "replacing routine and people with AI.",
+    "How AI automation frees time and money; real ways neural networks replace "
+    "boring work; why most people are late to this.",
+    "News about neural networks and what's happening in the world, what the future "
+    "holds with AI, who will win and who will be left behind.",
+    "How to make money with AI right now, automation as a skill of the future, "
+    "myths that stop people from starting.",
+]
+
+
+def build_topics(lang="ru"):
+    ab = author_block()
+    base = base_prompt(lang)
+    return [base + theme + ab for theme in TOPIC_THEMES]
+
+IMAGE_PROMPT_SYS = (
+    "You create prompts for visual content for the Threads/Instagram social networks: "
+    "bright images that grab attention, evoke emotion and are easy to share. "
+    "Based on the given post text, highlight its core meaning/emotion. Describe a "
+    "bright, modern, minimalist image: saturated colors, simple composition, symbolic "
+    "metaphors, subtle curiosity-evoking details. Output ONLY the image prompt in "
+    "English, nothing else."
+)
+
+
+# ------------------------------------------------------------------
+#  Генерация текста (Groq, OpenAI-совместимый API)
+# ------------------------------------------------------------------
+def groq_chat(system, user):
+    key = env("GROQ_API_KEY")
+    if not key:
+        raise RuntimeError("GROQ_API_KEY не задан в .env")
+    model = env("GROQ_MODEL", "llama-3.3-70b-versatile")
+    resp = requests.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json={
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "temperature": 0.9,
+        },
+        timeout=60,
+    )
+    resp.raise_for_status()
+    return resp.json()["choices"][0]["message"]["content"].strip()
+
+
+def generate_text(lang="ru", theme_index=None):
+    topics = build_topics(lang)
+    if theme_index is None:
+        theme_index = random.randrange(len(topics))
+    topic = topics[theme_index]
+    text = groq_chat("You are a viral copywriter for social media.", topic)
+    return text[:498]
+
+
+def generate_image_url(post_text):
+    """Возвращает публичный URL картинки (Pollinations отдаёт картинку прямо по URL)."""
+    img_prompt = groq_chat(IMAGE_PROMPT_SYS, post_text)
+    encoded = urllib.parse.quote(img_prompt)
+    seed = random.randint(1, 10_000_000)
+    url = (
+        f"https://image.pollinations.ai/prompt/{encoded}"
+        f"?width=1024&height=1024&nologo=true&seed={seed}"
+    )
+    # «Прогреваем» URL, чтобы картинка успела сгенерироваться до того,
+    # как соцсеть пойдёт её скачивать.
+    try:
+        requests.get(url, timeout=120)
+    except requests.RequestException:
+        pass
+    return url
+
+
+# ------------------------------------------------------------------
+#  Публикация: Threads
+# ------------------------------------------------------------------
+def post_threads(text, image_url):
+    uid = env("THREADS_USER_ID")
+    token = env("THREADS_ACCESS_TOKEN")
+    base = f"https://graph.threads.net/v1.0/{uid}"
+
+    params = {"access_token": token, "text": text}
+    if image_url:
+        params["media_type"] = "IMAGE"
+        params["image_url"] = image_url
+    else:
+        params["media_type"] = "TEXT"
+
+    r = requests.post(f"{base}/threads", params=params, timeout=60)
+    r.raise_for_status()
+    creation_id = r.json()["id"]
+
+    # Threads рекомендует подождать перед публикацией контейнера
+    time.sleep(10)
+    r2 = requests.post(
+        f"{base}/threads_publish",
+        params={"access_token": token, "creation_id": creation_id},
+        timeout=60,
+    )
+    r2.raise_for_status()
+    return r2.json()
+
+
+# ------------------------------------------------------------------
+#  Публикация: Instagram (Graph API). Картинка ОБЯЗАТЕЛЬНА.
+# ------------------------------------------------------------------
+def post_instagram(text, image_url):
+    if not image_url:
+        # Instagram не умеет посты без изображения — генерируем картинку принудительно
+        image_url = generate_image_url(text)
+
+    uid = env("INSTAGRAM_USER_ID")
+    token = env("INSTAGRAM_ACCESS_TOKEN")
+    # Вход через Instagram (Instagram login) → адрес graph.instagram.com,
+    # а НЕ graph.facebook.com (тот путь для входа через Facebook Page).
+    base = f"https://graph.instagram.com/v21.0/{uid}"
+
+    r = requests.post(
+        f"{base}/media",
+        params={"access_token": token, "image_url": image_url, "caption": text},
+        timeout=60,
+    )
+    r.raise_for_status()
+    creation_id = r.json()["id"]
+
+    time.sleep(10)
+    r2 = requests.post(
+        f"{base}/media_publish",
+        params={"access_token": token, "creation_id": creation_id},
+        timeout=60,
+    )
+    r2.raise_for_status()
+    return r2.json()
+
+
+# ------------------------------------------------------------------
+#  Публикация: LinkedIn (Posts API). Картинка заливается байтами.
+# ------------------------------------------------------------------
+def linkedin_escape(s):
+    """В commentary LinkedIn спецсимволы нужно экранировать обратным слэшем."""
+    for ch in "\\|{}@[]()<>#*_~":
+        s = s.replace(ch, "\\" + ch)
+    return s
+
+
+def post_linkedin(text, image_url):
+    token = env("LINKEDIN_ACCESS_TOKEN")
+    author = env("LINKEDIN_AUTHOR_URN")  # пример: urn:li:person:XXXXXXXX
+    version = env("LINKEDIN_VERSION", "202601")
+    if not token or not author:
+        raise RuntimeError("LINKEDIN_ACCESS_TOKEN / LINKEDIN_AUTHOR_URN не заданы")
+
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Restli-Protocol-Version": "2.0.0",
+        "LinkedIn-Version": version,
+        "Content-Type": "application/json",
+    }
+
+    content = None
+    if image_url:
+        # 1. Регистрируем загрузку картинки
+        init = requests.post(
+            "https://api.linkedin.com/rest/images?action=initializeUpload",
+            headers=headers,
+            json={"initializeUploadRequest": {"owner": author}},
+            timeout=60,
+        )
+        init.raise_for_status()
+        value = init.json()["value"]
+        upload_url = value["uploadUrl"]
+        image_urn = value["image"]
+
+        # 2. Скачиваем картинку с Pollinations и заливаем байтами в LinkedIn
+        img = requests.get(image_url, timeout=120)
+        img.raise_for_status()
+        up = requests.put(
+            upload_url,
+            data=img.content,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=120,
+        )
+        up.raise_for_status()
+        content = {"media": {"title": "post", "id": image_urn}}
+
+    body = {
+        "author": author,
+        "commentary": linkedin_escape(text),
+        "visibility": "PUBLIC",
+        "distribution": {
+            "feedDistribution": "MAIN_FEED",
+            "targetEntities": [],
+            "thirdPartyDistributionChannels": [],
+        },
+        "lifecycleState": "PUBLISHED",
+        "isReshareDisabledByAuthor": False,
+    }
+    if content:
+        body["content"] = content
+
+    r = requests.post(
+        "https://api.linkedin.com/rest/posts", headers=headers, json=body, timeout=60
+    )
+    r.raise_for_status()
+    return {"id": r.headers.get("x-restli-id", "ok")}
+
+
+# ------------------------------------------------------------------
+#  Telegram
+# ------------------------------------------------------------------
+def telegram_send(text, image_url=None):
+    if not env_bool("TELEGRAM_ENABLED"):
+        return
+    token = env("TELEGRAM_BOT_TOKEN")
+    chat = env("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return
+    base = f"https://api.telegram.org/bot{token}"
+    try:
+        if image_url:
+            requests.post(
+                f"{base}/sendPhoto",
+                data={"chat_id": chat, "photo": image_url, "caption": text[:1024]},
+                timeout=60,
+            )
+        else:
+            requests.post(
+                f"{base}/sendMessage",
+                data={"chat_id": chat, "text": text},
+                timeout=60,
+            )
+    except requests.RequestException as e:
+        print(f"[telegram] не отправилось: {e}")
+
+
+def notify_failure(reason):
+    print(f"[СБОЙ] {reason}")
+    telegram_send(f"СБОЙ, ПРОВЕРЬ ЧЕ ТАМ: {reason}")
+
+
+# ------------------------------------------------------------------
+#  Ночная пауза
+# ------------------------------------------------------------------
+def parse_hhmm(s):
+    h, m = s.split(":")
+    return dtime(int(h), int(m))
+
+
+def is_night(now):
+    start = parse_hhmm(env("NIGHT_START", "23:39"))
+    end = parse_hhmm(env("NIGHT_END", "04:59"))
+    t = now.time()
+    if start <= end:
+        return start <= t <= end
+    # интервал переходит через полночь
+    return t >= start or t <= end
+
+
+def now_tz():
+    tzname = env("TIMEZONE", "Europe/Moscow")
+    if ZoneInfo:
+        try:
+            return datetime.now(ZoneInfo(tzname))
+        except Exception:
+            pass
+    return datetime.now()
+
+
+# ------------------------------------------------------------------
+#  Один цикл публикации
+# ------------------------------------------------------------------
+def run_once():
+    # Одна тема на весь цикл, чтобы русская и английская версии совпадали по смыслу.
+    theme_index = random.randrange(len(TOPIC_THEMES))
+
+    # Русский текст — для Threads и Telegram.
+    text_ru = generate_text("ru", theme_index)
+    print(f"\n--- Текст поста (RU) ---\n{text_ru}\n-------------------")
+
+    # Английский текст — только если включён Instagram или LinkedIn (экономим запросы).
+    need_en = env_bool("INSTAGRAM_ENABLED") or env_bool("LINKEDIN_ENABLED")
+    text_en = None
+    if need_en:
+        text_en = generate_text("en", theme_index)
+        print(f"\n--- Post text (EN) ---\n{text_en}\n-------------------")
+
+    use_image = random.random() < env_float("IMAGE_PROBABILITY", 0.55)
+    image_url = generate_image_url(text_ru) if use_image else None
+    if image_url:
+        print(f"[image] {image_url}")
+
+    posted_anywhere = False
+
+    if env_bool("THREADS_ENABLED"):
+        post_threads(text_ru, image_url)
+        print("[threads] опубликовано")
+        posted_anywhere = True
+
+    if env_bool("INSTAGRAM_ENABLED"):
+        post_instagram(text_en, image_url)
+        print("[instagram] опубликовано")
+        posted_anywhere = True
+
+    if env_bool("LINKEDIN_ENABLED"):
+        post_linkedin(text_en, image_url)
+        print("[linkedin] опубликовано")
+        posted_anywhere = True
+
+    if not posted_anywhere:
+        print("[!] Ни одна соцсеть не включена в .env")
+
+    # Дубль в Telegram (русская версия)
+    telegram_send(text_ru, image_url)
+
+
+# ------------------------------------------------------------------
+#  Главный цикл
+# ------------------------------------------------------------------
+def main():
+    print("social-autopost запущен. Ctrl+C для остановки.")
+    imin = env_int("INTERVAL_MIN", 29)
+    imax = env_int("INTERVAL_MAX", 70)
+
+    while True:
+        now = now_tz()
+        if is_night(now):
+            print(f"[{now:%H:%M}] Ночь — спим 1 мин и проверяем снова.")
+            time.sleep(60)
+            continue
+
+        try:
+            run_once()
+        except requests.HTTPError as e:
+            body = e.response.text if e.response is not None else ""
+            notify_failure(f"{e} | {body[:300]}")
+        except Exception as e:
+            notify_failure(str(e))
+
+        wait_min = random.randint(imin, imax)
+        print(f"Следующий пост через {wait_min} мин.")
+        time.sleep(wait_min * 60)
+
+
+def main_once():
+    """Один пост и выход. Используется автопилотом (GitHub Actions по расписанию)."""
+    print("social-autopost: разовый запуск (--once).")
+    try:
+        run_once()
+    except requests.HTTPError as e:
+        body = e.response.text if e.response is not None else ""
+        notify_failure(f"{e} | {body[:300]}")
+        sys.exit(1)
+    except Exception as e:
+        notify_failure(str(e))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    try:
+        if "--once" in sys.argv:
+            main_once()
+        else:
+            main()
+    except KeyboardInterrupt:
+        print("\nОстановлено.")
+        sys.exit(0)
