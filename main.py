@@ -73,28 +73,44 @@ def env_int(key, default):
 # ------------------------------------------------------------------
 #  Темы постов + позиционирование автора
 # ------------------------------------------------------------------
-def author_block():
-    """Кто автор и куда вести аудиторию (берётся из .env)."""
+def author_block(strong=True):
+    """Блок про автора и CTA.
+    strong=True  — полноценный оффер (посты-истории про автора);
+    strong=False — лёгкое одно-строчное упоминание (новостные посты)."""
     role = env("AUTHOR_ROLE",
                "эксперт по автоматизации бизнеса и рутины с помощью нейросетей")
     tg = env("AUTHOR_TELEGRAM")  # @username или ссылка t.me/...
-    promo = (
-        f"\n\nAbout the author: я {role}. "
-        "Naturally weave into the text my personal brand as an AI-automation expert "
-        "and softly invite the reader to my personal Telegram"
-    )
-    if tg:
-        promo += (
-            f" — insert this exact link verbatim into the text: {tg}. "
-            "Mention it once, organically, as the place where I show how to automate "
-            "things with neural networks and earn on it. Do NOT make it look like a "
-            "spammy ad — make the reader feel they want to go there themselves."
+
+    if strong:
+        promo = (
+            f"\n\nAbout the author: я {role}. "
+            "Naturally weave in my personal brand as an AI-automation expert. "
+            "Make clear, but subtly, that I personally BUILD and SET UP such AI bots and "
+            "automations FOR OTHER PEOPLE — for business owners and social-media account "
+            "owners who want their posting and routine done automatically. The reader should "
+            "feel they can come to me to get the same bot built and connected for them. "
         )
+        if tg:
+            promo += (
+                f"Insert this exact link verbatim into the text: {tg}. "
+                "Mention it once, organically, as the place to reach out to me to order or "
+                "ask about such a bot. Do NOT make it look like a spammy ad — make the reader "
+                "feel they want to go there themselves."
+            )
+        else:
+            promo += (
+                "Mention my Telegram from the profile header once, organically, as the place "
+                "to reach out to me about building such a bot. Not spammy."
+            )
     else:
-        promo += (
-            ". Mention my Telegram channel from the profile header once, organically, "
-            "as the place where I show how to automate with neural networks. Not spammy."
+        promo = (
+            f"\n\nAbout the author: я {role}. "
+            "At the very end add just ONE short, soft line that I build and connect such "
+            "AI automation bots for those who want it — keep it light, do NOT turn the news "
+            "into an ad. "
         )
+        if tg:
+            promo += f"Include this exact link once, unobtrusively: {tg}."
     return promo
 
 
@@ -122,23 +138,40 @@ def base_prompt(lang="ru"):
         "in quotes. Output ONLY the finished post text, nothing else.\n\nTopic:\n"
     )
 
-# Темы. Во всех автор подаётся как автоматизатор нейросетей + ведём в личный ТГ.
-TOPIC_THEMES = [
-    "AI, money, business, automating business processes with neural networks, "
-    "replacing routine and people with AI.",
-    "How AI automation frees time and money; real ways neural networks replace "
-    "boring work; why most people are late to this.",
-    "News about neural networks and what's happening in the world, what the future "
-    "holds with AI, who will win and who will be left behind.",
-    "How to make money with AI right now, automation as a skill of the future, "
-    "myths that stop people from starting.",
+# НОВОСТНЫЕ темы — про AI-тренды и что происходит в мире (охват).
+NEWS_THEMES = [
+    "News about neural networks and what's happening in the world of AI right now: "
+    "a fresh trend, a breakthrough or a shift; what it means for business and ordinary "
+    "people, who will win and who will be left behind.",
+    "A sharp take on the latest AI trend and how fast automation is changing work and "
+    "money; why most people are dangerously late to it.",
+    "What the near future holds with AI: which jobs and routines will be automated first, "
+    "and how businesses that adopt AI now will crush those that wait.",
+]
+
+# ТЕМЫ ПРО АВТОРА — личные истории/кейсы, которые продают услугу (заказать бота).
+AUTHOR_THEMES = [
+    "A first-person real story: how I built an AI bot that every day AUTOMATICALLY writes "
+    "and publishes posts to Threads, Instagram and Telegram, fully on autopilot, with zero "
+    "manual work. Tell it as a concrete, believable mini-case: what the routine was before, "
+    "what changed, the result. Make business and account owners think 'I want the same'.",
+    "A short, believable case story of automating a boring routine for a business or an "
+    "account owner with a custom AI bot: the problem before, what the bot now does by itself, "
+    "the time and money it saves. Specific and real, not hype.",
+    "A personal story of how learning to build AI bots changed my life and income, and how I "
+    "now set up these automations for clients who are tired of doing everything by hand. "
+    "Honest and inspiring, so the reader wants to reach out and order one.",
 ]
 
 
-def build_topics(lang="ru"):
-    ab = author_block()
-    base = base_prompt(lang)
-    return [base + theme + ab for theme in TOPIC_THEMES]
+def pick_theme(dt=None):
+    """Выбирает тему и режим. Чередование по дню: чётный день года — новости,
+    нечётный — история про автора. Возвращает (theme_text, is_author)."""
+    if dt is None:
+        dt = now_tz()
+    if dt.timetuple().tm_yday % 2 == 0:
+        return random.choice(NEWS_THEMES), False
+    return random.choice(AUTHOR_THEMES), True
 
 IMAGE_PROMPT_SYS = (
     "You create prompts for visual content for the Threads/Instagram social networks: "
@@ -175,11 +208,14 @@ def groq_chat(system, user):
     return resp.json()["choices"][0]["message"]["content"].strip()
 
 
-def generate_text(lang="ru", theme_index=None):
-    topics = build_topics(lang)
-    if theme_index is None:
-        theme_index = random.randrange(len(topics))
-    topic = topics[theme_index]
+def generate_text(lang="ru", theme=None, is_author=None):
+    """Генерирует текст поста. theme/is_author можно передать, чтобы русская и
+    английская версии совпадали; иначе тема выбирается по дню (pick_theme)."""
+    if theme is None:
+        theme, is_author = pick_theme()
+    if is_author is None:
+        is_author = True
+    topic = base_prompt(lang) + theme + author_block(is_author)
     text = groq_chat("You are a viral copywriter for social media.", topic)
     return text[:498]
 
@@ -401,18 +437,20 @@ def now_tz():
 #  Один цикл публикации
 # ------------------------------------------------------------------
 def run_once():
-    # Одна тема на весь цикл, чтобы русская и английская версии совпадали по смыслу.
-    theme_index = random.randrange(len(TOPIC_THEMES))
+    # Одна тема на весь цикл: чередуем по дню (новости / история про автора),
+    # чтобы русская и английская версии совпадали по смыслу.
+    theme, is_author = pick_theme()
+    print(f"[тема] {'ПРО АВТОРА (история/кейс)' if is_author else 'НОВОСТИ'}")
 
     # Русский текст — для Threads и Telegram.
-    text_ru = generate_text("ru", theme_index)
+    text_ru = generate_text("ru", theme, is_author)
     print(f"\n--- Текст поста (RU) ---\n{text_ru}\n-------------------")
 
     # Английский текст — только если включён Instagram или LinkedIn (экономим запросы).
     need_en = env_bool("INSTAGRAM_ENABLED") or env_bool("LINKEDIN_ENABLED")
     text_en = None
     if need_en:
-        text_en = generate_text("en", theme_index)
+        text_en = generate_text("en", theme, is_author)
         print(f"\n--- Post text (EN) ---\n{text_en}\n-------------------")
 
     use_image = random.random() < env_float("IMAGE_PROBABILITY", 0.55)
