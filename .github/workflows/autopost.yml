@@ -31,6 +31,9 @@ jobs:
           THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
           INSTAGRAM_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
           INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          LINKEDIN_WEBHOOK_URL: ${{ secrets.LINKEDIN_WEBHOOK_URL }}
+          LINKEDIN_ACCESS_TOKEN: ${{ secrets.LINKEDIN_ACCESS_TOKEN }}
+          LINKEDIN_AUTHOR_URN: ${{ secrets.LINKEDIN_AUTHOR_URN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           AUTHOR_TELEGRAM: ${{ secrets.AUTHOR_TELEGRAM }}
@@ -41,5 +44,6 @@ jobs:
           THREADS_ENABLED: "true"
           INSTAGRAM_ENABLED: "true"
           LINKEDIN_ENABLED: "false"
+          LINKEDIN_VERSION: "202601"
           TELEGRAM_ENABLED: "true"
         run: python main.py --once

@@ -127,13 +127,22 @@ def base_prompt(lang="ru"):
             "reader as 'ты'. Write everything in Russian."
         )
     return (
-        "Create a text that begins with a vivid, provocative phrase that elicits an "
-        "immediate emotional response and prompts action (comment, like, repost, save). "
-        "Use a sharp, bold tone, touch on a taboo topic, a common myth or a painful "
-        "societal issue. Present the idea so the reader either strongly agrees or is "
-        "outraged from the very first words. Add an unexpected twist or an intriguing "
-        "question that compels them to read to the end. " + lang_rules + " "
-        "No more than 498 characters. Do not use emojis "
+        "Write a high-performing Threads-style post. Threads rewards takes over neutral "
+        "info and heavily weights REPLIES in its algorithm, so the post must invite people "
+        "to react, not just read.\n\n"
+        "Line 1 (the hook) must stop the scroll on its own: open with a specific number, a "
+        "bold contrarian claim, or a counter-intuitive observation — something strong enough "
+        "that the reader either strongly agrees or gets outraged from the very first words. "
+        "Never open with a neutral or generic statement.\n"
+        "Take ONE clear, one-sided stance — do not stay balanced or purely informational. "
+        "Touch a taboo topic, a common myth, or a painful truth people avoid saying out loud.\n"
+        "Middle: one core idea only, no filler, concrete and specific (numbers, a real "
+        "detail, a mini-case) rather than vague hype.\n"
+        "End with a short line that invites replies: a direct question, an 'agree or "
+        "disagree?' style prompt, or a call to share their own experience — not just a "
+        "generic CTA.\n"
+        + lang_rules + " "
+        "Keep it tight, roughly 40-90 words, no more than 498 characters. Do not use emojis "
         "(only very rarely if truly on topic). Do not use '*' and do not wrap the text "
         "in quotes. Output ONLY the finished post text, nothing else.\n\nTopic:\n"
     )
@@ -373,6 +382,22 @@ def post_linkedin(text, image_url):
 
 
 # ------------------------------------------------------------------
+#  Публикация: LinkedIn через Zapier-вебхук (обход без Developer App/Page)
+# ------------------------------------------------------------------
+def post_linkedin_webhook(text, image_url):
+    url = env("LINKEDIN_WEBHOOK_URL")
+    if not url:
+        raise RuntimeError("LINKEDIN_WEBHOOK_URL не задан в .env")
+    r = requests.post(
+        url,
+        json={"text": text, "image_url": image_url or ""},
+        timeout=60,
+    )
+    r.raise_for_status()
+    return {"status": "sent to zapier"}
+
+
+# ------------------------------------------------------------------
 #  Telegram
 # ------------------------------------------------------------------
 def telegram_send(text, image_url=None):
@@ -447,7 +472,8 @@ def run_once():
     print(f"\n--- Текст поста (RU) ---\n{text_ru}\n-------------------")
 
     # Английский текст — только если включён Instagram или LinkedIn (экономим запросы).
-    need_en = env_bool("INSTAGRAM_ENABLED") or env_bool("LINKEDIN_ENABLED")
+    linkedin_on = env_bool("LINKEDIN_ENABLED") or bool(env("LINKEDIN_WEBHOOK_URL"))
+    need_en = env_bool("INSTAGRAM_ENABLED") or linkedin_on
     text_en = None
     if need_en:
         text_en = generate_text("en", theme, is_author)
@@ -470,7 +496,11 @@ def run_once():
         print("[instagram] опубликовано")
         posted_anywhere = True
 
-    if env_bool("LINKEDIN_ENABLED"):
+    if env("LINKEDIN_WEBHOOK_URL"):
+        post_linkedin_webhook(text_en, image_url)
+        print("[linkedin] отправлено через Zapier-вебхук")
+        posted_anywhere = True
+    elif env_bool("LINKEDIN_ENABLED"):
         post_linkedin(text_en, image_url)
         print("[linkedin] опубликовано")
         posted_anywhere = True
