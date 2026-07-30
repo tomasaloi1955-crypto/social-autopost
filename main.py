@@ -390,7 +390,7 @@ def post_linkedin_webhook(text, image_url):
         raise RuntimeError("LINKEDIN_WEBHOOK_URL не задан в .env")
     r = requests.post(
         url,
-        json={"text": text, "image_url": image_url or ""},
+        params={"text": text, "image_url": image_url or ""},
         timeout=60,
     )
     r.raise_for_status()
