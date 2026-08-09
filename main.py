@@ -497,8 +497,11 @@ def run_once():
         posted_anywhere = True
 
     if env("LINKEDIN_WEBHOOK_URL"):
-        post_linkedin_webhook(text_en, image_url)
-        print("[linkedin] отправлено через Zapier-вебхук")
+        # Create an Image Post в Make.com требует картинку всегда —
+        # генерируем отдельно, если общая картинка на этот пост не выпала.
+        li_image_url = image_url or generate_image_url(text_en)
+        post_linkedin_webhook(text_en, li_image_url)
+        print("[linkedin] отправлено через вебхук")
         posted_anywhere = True
     elif env_bool("LINKEDIN_ENABLED"):
         post_linkedin(text_en, image_url)
