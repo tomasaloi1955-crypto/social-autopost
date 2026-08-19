@@ -38,7 +38,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           AUTHOR_TELEGRAM: ${{ secrets.AUTHOR_TELEGRAM }}
           # --- обычные настройки (не секретные) ---
-          GROQ_MODEL: llama-3.3-70b-versatile
+          GROQ_MODEL: openai/gpt-oss-120b
           IMAGE_PROBABILITY: "0.55"
           AUTHOR_ROLE: "эксперт по автоматизации бизнеса и рутины с помощью нейросетей"
           THREADS_ENABLED: "true"
