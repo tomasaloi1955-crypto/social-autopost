@@ -263,6 +263,12 @@ def post_threads(text, image_url):
         params["media_type"] = "TEXT"
 
     r = requests.post(f"{base}/threads", params=params, timeout=60)
+    if not r.ok and image_url:
+        # Threads иногда не может скачать картинку с Pollinations (ошибка 2207052) —
+        # тогда публикуем тот же пост без картинки, а не роняем весь запуск
+        print("[threads] картинка отклонена, публикую текстом без неё")
+        params = {"access_token": token, "text": text, "media_type": "TEXT"}
+        r = requests.post(f"{base}/threads", params=params, timeout=60)
     r.raise_for_status()
     creation_id = r.json()["id"]
 
@@ -425,9 +431,25 @@ def telegram_send(text, image_url=None):
         print(f"[telegram] не отправилось: {e}")
 
 
+def notify_owner(text):
+    alert_bot_token = env("ALERT_BOT_TOKEN")
+    alert_chat_id = env("ALERT_CHAT_ID")
+    if not alert_bot_token or not alert_chat_id:
+        return
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{alert_bot_token}/sendMessage",
+            json={"chat_id": alert_chat_id, "text": text},
+            timeout=15,
+        )
+    except requests.RequestException:
+        pass
+
+
 def notify_failure(reason):
     print(f"[СБОЙ] {reason}")
     telegram_send(f"СБОЙ, ПРОВЕРЬ ЧЕ ТАМ: {reason}")
+    notify_owner(f"⚠️ Бот «Threads/Instagram автопостинг» упал с ошибкой.\nОшибка: {reason}")
 
 
 # ------------------------------------------------------------------
