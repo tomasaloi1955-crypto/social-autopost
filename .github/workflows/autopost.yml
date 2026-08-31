@@ -23,6 +23,36 @@ jobs:
       - name: Установить зависимости
         run: pip install -r requirements.txt
 
+      # Продлеваем токены Threads и Instagram на 60 дней вперёд.
+      # Работает, если токену больше 24 часов. Новое значение попадёт
+      # в секрет и будет использовано СЛЕДУЮЩИМ запуском (сегодня — старое).
+      # Нужен секрет GH_PAT: fine-grained PAT этого репо с правом
+      # "Secrets: Read and write". Если его нет — шаг просто пропускается.
+      - name: Продлить токены (Threads + Instagram)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          TH_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          IG_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "GH_PAT не задан — пропускаю продление токенов."
+            exit 0
+          fi
+          refresh() {
+            url="$1"; cur="$2"; name="$3"; secret="$4"
+            new=$(curl -s "$url&access_token=$cur" \
+              | python -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null || true)
+            if [ -n "$new" ] && [ "$new" != "$cur" ]; then
+              printf '%s' "$new" | gh secret set "$secret" --repo "$GITHUB_REPOSITORY"
+              echo "$name: токен продлён"
+            else
+              echo "$name: продление пропущено (токен свежее 24ч или ошибка) — не критично"
+            fi
+          }
+          refresh "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token" "$TH_TOKEN" "threads" "THREADS_ACCESS_TOKEN"
+          refresh "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token" "$IG_TOKEN" "instagram" "INSTAGRAM_ACCESS_TOKEN"
+
       - name: Сделать один пост
         env:
           # --- секреты (хранятся в Settings → Secrets репозитория) ---

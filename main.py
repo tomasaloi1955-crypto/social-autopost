@@ -507,34 +507,47 @@ def run_once():
         print(f"[image] {image_url}")
 
     posted_anywhere = False
+    errors = []
+
+    # Каждая соцсеть в своём try — падение одной не мешает остальным
+    # и не отменяет дубль в Telegram. В конце, если были ошибки, роняем
+    # запуск целиком, чтобы пришёл алерт и GitHub Actions пометил сбой.
+    def _try(name, fn):
+        nonlocal posted_anywhere
+        try:
+            fn()
+            print(f"[{name}] опубликовано")
+            posted_anywhere = True
+        except requests.HTTPError as e:
+            body = e.response.text if e.response is not None else ""
+            errors.append(f"{name}: {e} | {body[:300]}")
+            print(f"[{name}] СБОЙ: {e} | {body[:300]}")
+        except Exception as e:
+            errors.append(f"{name}: {e}")
+            print(f"[{name}] СБОЙ: {e}")
 
     if env_bool("THREADS_ENABLED"):
-        post_threads(text_ru, image_url)
-        print("[threads] опубликовано")
-        posted_anywhere = True
+        _try("threads", lambda: post_threads(text_ru, image_url))
 
     if env_bool("INSTAGRAM_ENABLED"):
-        post_instagram(text_en, image_url)
-        print("[instagram] опубликовано")
-        posted_anywhere = True
+        _try("instagram", lambda: post_instagram(text_en, image_url))
 
     if env("LINKEDIN_WEBHOOK_URL"):
         # Create an Image Post в Make.com требует картинку всегда —
         # генерируем отдельно, если общая картинка на этот пост не выпала.
         li_image_url = image_url or generate_image_url(text_en)
-        post_linkedin_webhook(text_en, li_image_url)
-        print("[linkedin] отправлено через вебхук")
-        posted_anywhere = True
+        _try("linkedin", lambda: post_linkedin_webhook(text_en, li_image_url))
     elif env_bool("LINKEDIN_ENABLED"):
-        post_linkedin(text_en, image_url)
-        print("[linkedin] опубликовано")
-        posted_anywhere = True
+        _try("linkedin", lambda: post_linkedin(text_en, image_url))
 
     if not posted_anywhere:
         print("[!] Ни одна соцсеть не включена в .env")
 
-    # Дубль в Telegram (русская версия)
+    # Дубль в Telegram (русская версия) — делаем всегда, даже если соцсети упали
     telegram_send(text_ru, image_url)
+
+    if errors:
+        raise RuntimeError("; ".join(errors))
 
 
 # ------------------------------------------------------------------
