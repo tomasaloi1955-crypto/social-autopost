@@ -26,31 +26,56 @@ jobs:
       # Продлеваем токены Threads и Instagram на 60 дней вперёд.
       # Работает, если токену больше 24 часов. Новое значение попадёт
       # в секрет и будет использовано СЛЕДУЮЩИМ запуском (сегодня — старое).
-      # Нужен секрет GH_PAT: fine-grained PAT этого репо с правом
-      # "Secrets: Read and write". Если его нет — шаг просто пропускается.
+      #
+      # Нужен секрет GH_PAT с правом записи секретов. Сейчас там gh-OAuth-токен
+      # пользователя (scope repo, доступ ко всем его репозиториям) — поэтому один
+      # и тот же токен аккаунта brend_boss раскладывается СРАЗУ в несколько репо:
+      #   - social-autopost (этот)          — Threads + Instagram
+      #   - halal-intel-youtube-agent       — Threads (тот же аккаунт, ежедневный пост)
+      # Если GH_PAT сузят до fine-grained только на social-autopost — раскладка в
+      # чужие репо начнёт отваливаться и придёт алерт в Telegram (см. ниже).
       - name: Продлить токены (Threads + Instagram)
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GH_PAT }}
           TH_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
           IG_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          ALERT_BOT_TOKEN: ${{ secrets.ALERT_BOT_TOKEN }}
+          ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "GH_PAT не задан — пропускаю продление токенов."
             exit 0
           fi
+          alert() {
+            [ -n "$ALERT_BOT_TOKEN" ] && [ -n "$ALERT_CHAT_ID" ] || return 0
+            curl -s "https://api.telegram.org/bot$ALERT_BOT_TOKEN/sendMessage" \
+              -d chat_id="$ALERT_CHAT_ID" -d text="$1" >/dev/null || true
+          }
           refresh() {
-            url="$1"; cur="$2"; name="$3"; secret="$4"
+            url="$1"; cur="$2"; name="$3"; secret="$4"; shift 4
             new=$(curl -s "$url&access_token=$cur" \
               | python -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))" 2>/dev/null || true)
             if [ -n "$new" ] && [ "$new" != "$cur" ]; then
-              printf '%s' "$new" | gh secret set "$secret" --repo "$GITHUB_REPOSITORY"
-              echo "$name: токен продлён"
+              eff="$new"; echo "$name: получен продлённый токен (+60 дней)"
             else
-              echo "$name: продление пропущено (токен свежее 24ч или ошибка) — не критично"
+              eff="$cur"; echo "$name: продление пропущено (токен свежее 24ч или ошибка) — раскладываю текущий"
             fi
+            case "$eff" in
+              TH*|IG*) : ;;
+              *) echo "$name: действующий токен пуст/битый — пропускаю раскладку"; return ;;
+            esac
+            # свой репозиторий + любые дополнительные, переданные аргументами
+            for repo in "$GITHUB_REPOSITORY" "$@"; do
+              if printf '%s' "$eff" | gh secret set "$secret" --repo "$repo" 2>/dev/null; then
+                echo "  $name -> $repo: ok"
+              else
+                echo "  $name -> $repo: ОШИБКА записи секрета"
+                alert "⚠️ автопродление токена $name: не смог записать в $repo (GH_PAT потерял доступ?). Пост в этом репо скоро встанет."
+              fi
+            done
           }
-          refresh "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token" "$TH_TOKEN" "threads" "THREADS_ACCESS_TOKEN"
+          refresh "https://graph.threads.net/refresh_access_token?grant_type=th_refresh_token" "$TH_TOKEN" "threads" "THREADS_ACCESS_TOKEN" "tomasaloi1955-crypto/halal-intel-youtube-agent"
           refresh "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token" "$IG_TOKEN" "instagram" "INSTAGRAM_ACCESS_TOKEN"
 
       - name: Сделать один пост
