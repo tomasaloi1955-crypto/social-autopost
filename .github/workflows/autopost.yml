@@ -96,10 +96,13 @@ jobs:
           ALERT_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
           # --- обычные настройки (не секретные) ---
           GROQ_MODEL: openai/gpt-oss-120b
-          IMAGE_PROBABILITY: "0.55"
+          # IMAGE_PROBABILITY убрана 18.09.2026 вместе с AI-картинками: генератор не давал
+          # гарантии, что в кадре не окажется человек (см. комментарий в main.py).
           AUTHOR_ROLE: "эксперт по автоматизации бизнеса и рутины с помощью нейросетей"
           THREADS_ENABLED: "true"
-          INSTAGRAM_ENABLED: "true"
+          # Instagram Feed не принимает пост без фото, а фото больше нет — выключен,
+          # чтобы не печатать пропуск каждый запуск.
+          INSTAGRAM_ENABLED: "false"
           LINKEDIN_ENABLED: "false"
           LINKEDIN_VERSION: "202601"
           TELEGRAM_ENABLED: "true"

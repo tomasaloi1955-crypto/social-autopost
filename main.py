@@ -5,8 +5,9 @@ social-autopost — бесплатный аналог n8n-сценария «А�
 
 Что делает:
   1. Случайно выбирает 1 из 4 тем и генерирует текст поста через Groq (бесплатно).
-  2. С вероятностью IMAGE_PROBABILITY делает картинку через Pollinations.ai (бесплатно).
-  3. Публикует пост в Threads и/или Instagram.
+  2. Посты ТЕКСТОВЫЕ: AI-картинки отключены 18.09.2026 (генератор не давал гарантии,
+     что в кадре не окажется человек) — Instagram поэтому пропускается.
+  3. Публикует пост в Threads.
   4. Дублирует пост в Telegram.
   5. Ждёт случайный интервал (по умолчанию 29-70 мин) и повторяет.
   6. Соблюдает ночную паузу.
@@ -19,7 +20,6 @@ import os
 import sys
 import time
 import random
-import urllib.parse
 from datetime import datetime, time as dtime
 
 try:
@@ -182,14 +182,19 @@ def pick_theme(dt=None):
         return random.choice(NEWS_THEMES), False
     return random.choice(AUTHOR_THEMES), True
 
-IMAGE_PROMPT_SYS = (
-    "You create prompts for visual content for the Threads/Instagram social networks: "
-    "bright images that grab attention, evoke emotion and are easy to share. "
-    "Based on the given post text, highlight its core meaning/emotion. Describe a "
-    "bright, modern, minimalist image: saturated colors, simple composition, symbolic "
-    "metaphors, subtle curiosity-evoking details. Output ONLY the image prompt in "
-    "English, nothing else."
-)
+# AI-КАРТИНКИ ОТКЛЮЧЕНЫ 18.09.2026 — НЕ ВОЗВРАЩАТЬ.
+# Раньше здесь генерировалась картинка через Pollinations.ai и уходила сразу в Threads,
+# Instagram, LinkedIn и Telegram. Для мусульманских аккаунтов это оказалось неприемлемо:
+# генератор регулярно рисовал женские фигуры (в ленту ушёл откровенный аниме-персонаж).
+# Перепробовано и проверено вживую на реальных запусках:
+#   — запрет людей в задании для нейросети, которая пишет промпт, — не спасает;
+#   — приписка «no people, no faces» в самом промпте делает ХУЖЕ: диффузионная модель не
+#     понимает отрицание и читает это как подсказку «people»;
+#   — вычистка человеческих слов из промпта + safe-фильтр снижают брак, но не до нуля:
+#     к слову «robot» модель дорисовывает гуманоида с женским телом.
+# Гарантии «без людей» генератор дать не может, поэтому посты уходят текстом.
+# Следствие: Instagram публиковаться не может (Feed требует фото) и пропускается,
+# LinkedIn через webhook Make.com — тоже; прямой LinkedIn и Threads постят текстом.
 
 
 # ------------------------------------------------------------------
@@ -227,24 +232,6 @@ def generate_text(lang="ru", theme=None, is_author=None):
     topic = base_prompt(lang) + theme + author_block(is_author)
     text = groq_chat("You are a viral copywriter for social media.", topic)
     return text[:498]
-
-
-def generate_image_url(post_text):
-    """Возвращает публичный URL картинки (Pollinations отдаёт картинку прямо по URL)."""
-    img_prompt = groq_chat(IMAGE_PROMPT_SYS, post_text)
-    encoded = urllib.parse.quote(img_prompt)
-    seed = random.randint(1, 10_000_000)
-    url = (
-        f"https://image.pollinations.ai/prompt/{encoded}"
-        f"?width=1024&height=1024&nologo=true&seed={seed}"
-    )
-    # «Прогреваем» URL, чтобы картинка успела сгенерироваться до того,
-    # как соцсеть пойдёт её скачивать.
-    try:
-        requests.get(url, timeout=120)
-    except requests.RequestException:
-        pass
-    return url
 
 
 # ------------------------------------------------------------------
@@ -288,8 +275,9 @@ def post_threads(text, image_url):
 # ------------------------------------------------------------------
 def post_instagram(text, image_url):
     if not image_url:
-        # Instagram не умеет посты без изображения — генерируем картинку принудительно
-        image_url = generate_image_url(text)
+        # Instagram не умеет посты без изображения, а генерировать картинку больше нечем
+        # (AI-картинки отключены). Раньше здесь была принудительная генерация.
+        raise RuntimeError("Instagram Feed требует картинку, а AI-картинки отключены")
 
     uid = env("INSTAGRAM_USER_ID")
     token = env("INSTAGRAM_ACCESS_TOKEN")
@@ -501,10 +489,9 @@ def run_once():
         text_en = generate_text("en", theme, is_author)
         print(f"\n--- Post text (EN) ---\n{text_en}\n-------------------")
 
-    use_image = random.random() < env_float("IMAGE_PROBABILITY", 0.55)
-    image_url = generate_image_url(text_ru) if use_image else None
-    if image_url:
-        print(f"[image] {image_url}")
+    # Картинок нет вообще: AI-генерация отключена (см. комментарий в начале файла),
+    # а других источников изображения у этого бота нет. Все посты уходят текстом.
+    image_url = None
 
     posted_anywhere = False
     errors = []
@@ -529,15 +516,16 @@ def run_once():
     if env_bool("THREADS_ENABLED"):
         _try("threads", lambda: post_threads(text_ru, image_url))
 
+    # Instagram Feed и сценарий «Create an Image Post» в Make.com без картинки работать
+    # не умеют, а картинок у бота больше нет. Это не сбой, а осознанное решение, поэтому
+    # просто пропускаем их с понятным сообщением — без алерта и без падения запуска.
     if env_bool("INSTAGRAM_ENABLED"):
-        _try("instagram", lambda: post_instagram(text_en, image_url))
+        print("[instagram] пропущен: Feed не принимает пост без фото, а AI-картинки отключены")
 
     if env("LINKEDIN_WEBHOOK_URL"):
-        # Create an Image Post в Make.com требует картинку всегда —
-        # генерируем отдельно, если общая картинка на этот пост не выпала.
-        li_image_url = image_url or generate_image_url(text_en)
-        _try("linkedin", lambda: post_linkedin_webhook(text_en, li_image_url))
+        print("[linkedin] webhook пропущен: сценарий Make.com требует фото, а AI-картинки отключены")
     elif env_bool("LINKEDIN_ENABLED"):
+        # Прямой LinkedIn умеет и текстовый пост — он продолжает работать.
         _try("linkedin", lambda: post_linkedin(text_en, image_url))
 
     if not posted_anywhere:
