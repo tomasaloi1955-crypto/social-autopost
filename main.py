@@ -20,6 +20,8 @@ import os
 import sys
 import time
 import random
+import re
+import json
 from datetime import datetime, time as dtime
 
 try:
@@ -434,7 +436,35 @@ def notify_owner(text):
         pass
 
 
+def describe_http_error(e):
+    """Понятный текст ошибки HTTP без секретов (токен в URL не должен уходить в Telegram)."""
+    resp = e.response
+    body = resp.text if resp is not None else ""
+    code = resp.status_code if resp is not None else "?"
+    msg = ""
+    try:
+        err = json.loads(body).get("error", {})
+        msg = err.get("message", "")
+        if err.get("code") == 190 and "threads.com" in msg:
+            return (f"{code}: Threads заблокировал доступ, пока не войдёшь в аккаунт. "
+                    "Зайди на threads.com (или в приложение Threads) под аккаунтом бота "
+                    "и выполни то, что попросит (подтвердить вход/принять условия). "
+                    "Если после этого ошибка повторится — нужен новый токен (get_threads_token.py).")
+        if err.get("code") == 190:
+            return f"{code}: токен недействителен — нужен новый токен. ({msg})"
+    except (ValueError, AttributeError):
+        pass
+    return f"{code}: {msg or body[:300]}"
+
+
+def redact(text):
+    """Вырезает токены из любого текста ошибки."""
+    text = re.sub(r"(access_token=)[^&\s]+", r"\1***", str(text))
+    return re.sub(r"(bot)\d+:[\w-]+", r"\1***", text)
+
+
 def notify_failure(reason):
+    reason = redact(reason)
     print(f"[СБОЙ] {reason}")
     telegram_send(f"СБОЙ, ПРОВЕРЬ ЧЕ ТАМ: {reason}")
     notify_owner(f"⚠️ Бот «Threads/Instagram автопостинг» упал с ошибкой.\nОшибка: {reason}")
@@ -506,9 +536,8 @@ def run_once():
             print(f"[{name}] опубликовано")
             posted_anywhere = True
         except requests.HTTPError as e:
-            body = e.response.text if e.response is not None else ""
-            errors.append(f"{name}: {e} | {body[:300]}")
-            print(f"[{name}] СБОЙ: {e} | {body[:300]}")
+            errors.append(f"{name}: {describe_http_error(e)}")
+            print(f"[{name}] СБОЙ: {redact(e)} | {describe_http_error(e)}")
         except Exception as e:
             errors.append(f"{name}: {e}")
             print(f"[{name}] СБОЙ: {e}")
@@ -556,8 +585,7 @@ def main():
         try:
             run_once()
         except requests.HTTPError as e:
-            body = e.response.text if e.response is not None else ""
-            notify_failure(f"{e} | {body[:300]}")
+            notify_failure(describe_http_error(e))
         except Exception as e:
             notify_failure(str(e))
 
@@ -572,8 +600,7 @@ def main_once():
     try:
         run_once()
     except requests.HTTPError as e:
-        body = e.response.text if e.response is not None else ""
-        notify_failure(f"{e} | {body[:300]}")
+        notify_failure(describe_http_error(e))
         sys.exit(1)
     except Exception as e:
         notify_failure(str(e))
