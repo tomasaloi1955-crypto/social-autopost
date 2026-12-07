@@ -106,6 +106,8 @@ jobs:
           # чтобы не печатать пропуск каждый запуск.
           INSTAGRAM_ENABLED: "false"
           LINKEDIN_ENABLED: "false"
+          # Включить, когда в Make.com модуль LinkedIn заменён на «Create a Text Post»
+          LINKEDIN_WEBHOOK_TEXT_ONLY: "false"
           LINKEDIN_VERSION: "202601"
           TELEGRAM_ENABLED: "true"
         run: python main.py --once

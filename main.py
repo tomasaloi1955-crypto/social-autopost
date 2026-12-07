@@ -551,7 +551,10 @@ def run_once():
     if env_bool("INSTAGRAM_ENABLED"):
         print("[instagram] пропущен: Feed не принимает пост без фото, а AI-картинки отключены")
 
-    if env("LINKEDIN_WEBHOOK_URL"):
+    if env("LINKEDIN_WEBHOOK_URL") and env_bool("LINKEDIN_WEBHOOK_TEXT_ONLY"):
+        # Сценарий Make.com переделан на текстовый пост (Create a Text Post) — фото не нужно.
+        _try("linkedin", lambda: post_linkedin_webhook(text_en, None))
+    elif env("LINKEDIN_WEBHOOK_URL"):
         print("[linkedin] webhook пропущен: сценарий Make.com требует фото, а AI-картинки отключены")
     elif env_bool("LINKEDIN_ENABLED"):
         # Прямой LinkedIn умеет и текстовый пост — он продолжает работать.
