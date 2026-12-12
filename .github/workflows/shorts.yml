@@ -1,0 +1,75 @@
+name: Шортс-завод (Telegram + Instagram + Threads + YouTube)
+
+# Вы отправляете голосовые боту из TELEGRAM_BOT_TOKEN → ролики собираются → публикуются.
+# Только 2 запуска в день. Не ставьте расписание чаще:
+# GitHub блокирует репозитории, где Actions работает как сервер или будильник.
+# Код и инструкция — в папке shorts/.
+on:
+  schedule:
+    - cron: "17 6,13 * * *"     # 11:17 и 18:17 по Алматы
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run, intake или publish"
+        default: "run"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: shorts-factory
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: shorts
+    env:
+      # секреты, которые уже есть в этом репозитории
+      TG_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      OWNER_CHAT_ID: ${{ secrets.ALERT_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -q -r requirements.txt
+
+      - name: Есть ли работа
+        id: check
+        run: python pipeline.py check
+
+      - name: ffmpeg и шрифты
+        if: steps.check.outputs.work == 'yes'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Запуск
+        if: steps.check.outputs.work == 'yes'
+        env:
+          TG_CHANNEL_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          IG_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          IG_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          THREADS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          # добавить в секреты этого репозитория:
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python pipeline.py ${{ github.event.inputs.mode || 'run' }}
+
+      - name: Сохранить изменения в репозиторий
+        if: steps.check.outputs.work == 'yes'
+        run: |
+          git config user.name "shorts-bot"
+          git config user.email "shorts-bot@users.noreply.github.com"
+          git add -A voice screen avatar out stock_cache state.json 2>/dev/null || true
+          if ! git diff --cached --quiet; then
+            git commit -q -m "shorts: обновление"
+            git push
+          fi
