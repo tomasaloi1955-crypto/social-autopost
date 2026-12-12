@@ -134,8 +134,14 @@ def seg_screen(src, dur, dst):
 def seg_text(text, dur, dst, tmp):
     """Крупная надпись на тёмном фоне."""
     tf = Path(tmp) / f"t_{hashlib.md5(text.encode()).hexdigest()[:8]}.txt"
-    tf.write_text(text, encoding="utf-8")
-    vf = (f"drawtext=fontfile='{FONT_FILE}':textfile='{tf}':fontsize=96:fontcolor=white:"
+    import textwrap
+    lines = []
+    for part in text.split("\n"):
+        lines += textwrap.wrap(part, 16) or [""]
+    tf.write_text("\n".join(lines), encoding="utf-8")
+    longest = max(len(l) for l in lines)
+    size = min(96, int((W - 120) / (0.62 * max(longest, 1))))   # строка не вылезает за кадр
+    vf = (f"drawtext=fontfile='{FONT_FILE}':textfile='{tf}':fontsize={size}:fontcolor=white:"
           f"x=(w-text_w)/2:y=(h-text_h)/2-200:line_spacing=20,{NORM}")
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
          f"color=c=0x14121f:s={W}x{H}:r={FPS}:d={dur:.3f}", "-vf", vf,
