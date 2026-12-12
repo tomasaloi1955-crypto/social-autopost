@@ -124,12 +124,16 @@ def intake():
         st["offset"] = u["update_id"] + 1
         m = u.get("message") or {}
         if str(m.get("chat", {}).get("id")) != owner:
+            print("сообщение не от владельца, пропускаю (chat id не совпал с OWNER_CHAT_ID)")
             continue
         text = (m.get("text") or m.get("caption") or "").strip()
         num = int(text) if re.fullmatch(r"\d{1,3}", text) else None
 
         if m.get("text"):
-            if text == "/status":
+            if text == "/start":
+                say("Привет! Это шортс-завод. Присылайте голосовые по сценариям, кружок и записи экрана. "
+                    "Я забираю их в 11:17 и 18:17 и отвечаю здесь. /status — что в очереди.")
+            elif text == "/status":
                 q = [f"{x['id']}: " + ", ".join(sorted(x.get("done", []))) for x in st["queue"]]
                 miss = [sc["id"] for sc in scs if not has_voice(sc["id"])]
                 say("Очередь:\n" + ("\n".join(q) or "пусто") + f"\nНет озвучки: {miss or 'все есть'}")
