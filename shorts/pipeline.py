@@ -331,7 +331,9 @@ def check():
     print(f"bot=@{me.get('username')} ({me.get('first_name')})")
     pending = tg("getUpdates", offset=st["offset"], timeout=0, limit=1,
                  allowed_updates='["message"]')
-    work = bool(pending) or bool(st["queue"])
+    unbuilt = any(has_voice(sc["id"]) and not (assemble.OUT_DIR / f"video_{sc['id']:02d}.mp4").exists()
+                  for sc in scenarios())
+    work = bool(pending) or bool(st["queue"]) or unbuilt
     print(f"work={'yes' if work else 'no'}")
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
