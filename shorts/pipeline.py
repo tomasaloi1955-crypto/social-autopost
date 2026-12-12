@@ -323,6 +323,8 @@ def publish():
 def check():
     """Есть ли что делать: новые сообщения боту или ролики в очереди."""
     st = load_state()
+    me = tg("getMe")
+    print(f"bot=@{me.get('username')} ({me.get('first_name')})")
     pending = tg("getUpdates", offset=st["offset"], timeout=0, limit=1,
                  allowed_updates='["message"]')
     work = bool(pending) or bool(st["queue"])
