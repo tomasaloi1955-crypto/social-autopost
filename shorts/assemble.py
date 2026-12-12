@@ -37,7 +37,7 @@ FONT_FILE = os.environ.get("FONT_FILE", "/usr/share/fonts/truetype/dejavu/DejaVu
 FONT_NAME = os.environ.get("FONT_NAME", "DejaVu Sans")
 
 AVATAR_SIZE = 340                                   # диаметр кружка, px
-AVATAR_POS = os.environ.get("AVATAR_POS", "bottom-left")  # bottom-left | bottom-right | top-right | top-left
+AVATAR_POS = os.environ.get("AVATAR_POS", "bottom-right")  # bottom-left | bottom-right | top-right | top-left
 AVATAR_MARGIN = 48
 AVATAR_BOTTOM_SAFE = 420   # отступ снизу: там подпись и кнопки TikTok/Reels
 AVATAR_BORDER = 8          # белая обводка кружка, px (0 = без обводки)
@@ -86,11 +86,14 @@ def pexels_clip(query):
     if cached:
         return random.choice(cached)
     if not key:
+        print("PEXELS_API_KEY не задан — стоки пропускаю")
         return None
     r = requests.get("https://api.pexels.com/videos/search",
                      params={"query": query, "orientation": "portrait", "per_page": 6},
                      headers={"Authorization": key}, timeout=30)
-    r.raise_for_status()
+    if r.status_code != 200:
+        print(f"Pexels ответил {r.status_code}: {r.text[:200]}")
+        return None
     saved = []
     for i, v in enumerate(r.json().get("videos", [])[:3]):
         files = [f for f in v["video_files"]
