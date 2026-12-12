@@ -1,5 +1,10 @@
 {
   "offset": 608593971,
   "pending_id": null,
-  "queue": []
+  "queue": [
+    {
+      "id": 1,
+      "done": []
+    }
+  ]
 }
