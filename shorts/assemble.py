@@ -38,13 +38,16 @@ FONT_NAME = os.environ.get("FONT_NAME", "DejaVu Sans")
 
 AVATAR_SIZE = 340                                   # диаметр кружка, px
 AVATAR_POS = os.environ.get("AVATAR_POS", "bottom-right")  # bottom-left | bottom-right | top-right | top-left
-AVATAR_MARGIN = 48
-AVATAR_BOTTOM_SAFE = 420   # отступ снизу: там подпись и кнопки TikTok/Reels
+AVATAR_MARGIN = 28
+AVATAR_BOTTOM_SAFE = 70    # отступ снизу; больше = выше над подписью TikTok/Reels
 AVATAR_BORDER = 8          # белая обводка кружка, px (0 = без обводки)
 AVATAR_ZOOM = float(os.environ.get("AVATAR_ZOOM", "1.15"))  # приближение: срезает чёрные углы и значок Telegram
 
-SUB_WORDS = 3              # слов в одной строке субтитров
-SUB_MARGIN_V = 820         # высота субтитров от низа кадра
+SUB_WORDS = 2              # слов в одной строке субтитров (стиль блогеров)
+SUB_MARGIN_V = 760         # высота субтитров от низа кадра
+VOICE_SPEED = float(os.environ.get("VOICE_SPEED", "1.2"))  # ускорение голоса без изменения тона
+CUT = 2.4                  # смена кадра примерно каждые N секунд
+ZOOM = 0.10                # плавный наезд камеры на 10% за кадр
 MUSIC_VOLUME = 0.10
 
 VOICE_DIR = ROOT / "voice"
@@ -121,16 +124,49 @@ def pexels_clip(query):
     return random.choice(saved) if saved else None
 
 
+def pexels_all(query):
+    """Все скачанные ролики по запросу (до 3), чтобы чередовать кадры."""
+    first = pexels_clip(query)
+    if not first:
+        return []
+    slug = hashlib.md5(query.encode()).hexdigest()[:10]
+    return sorted(CACHE_DIR.glob(f"{slug}_*.mp4")) or [first]
+
+
 # ---------- отрезки видеоряда ----------
 NORM = f"fps={FPS},format=yuv420p,setsar=1"
 COVER = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
 
 
-def seg_fill(src, dur, dst):
-    """Вертикальный сток: заполнить кадр целиком."""
-    run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", str(src), "-t", f"{dur:.3f}",
-         "-vf", f"{COVER},{NORM}", "-an", "-c:v", "libx264", "-preset", "veryfast",
+def seg_fill(src, dur, dst, zoom_in=True, caption=None, tmp=None):
+    """Вертикальный сток на весь кадр + плавный наезд/отъезд камеры (+ надпись)."""
+    try:
+        sd = duration(src)
+    except Exception:
+        sd = 0
+    start = random.uniform(0, sd - dur - 0.1) if sd > dur + 0.5 else 0
+    k = f"(t/{dur:.3f})" if zoom_in else f"(1-t/{dur:.3f})"
+    vf = (f"{COVER},scale=w='{W}*(1+{ZOOM}*{k})':h=-2:eval=frame,crop={W}:{H}")
+    if caption:
+        vf += ",eq=brightness=-0.25:saturation=0.85," + caption_draws(caption, tmp, box=True)
+    vf += "," + NORM
+    run(["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-stream_loop", "-1", "-i", str(src),
+         "-t", f"{dur:.3f}", "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast",
          "-crf", "22", str(dst)])
+
+
+def seg_cuts(clips, dur, dst, tmp, caption=None):
+    """Отрезок из нескольких коротких кадров по ~CUT секунд, ролики чередуются."""
+    n = max(1, round(dur / CUT))
+    piece = dur / n
+    parts = []
+    for j in range(n):
+        p = Path(tmp) / f"{dst.stem}_c{j}.mp4"
+        seg_fill(clips[j % len(clips)], piece, p, zoom_in=(j % 2 == 0), caption=caption, tmp=tmp)
+        parts.append(p)
+    lst = Path(tmp) / f"{dst.stem}_list.txt"
+    lst.write_text("".join(f"file '{x}'\n" for x in parts))
+    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(dst)])
 
 
 def seg_screen(src, dur, dst):
@@ -177,14 +213,12 @@ BACKUP_QUERIES = ["chatbot smartphone", "chatgpt app", "programmer laptop code",
 
 
 def seg_text_on_stock(text, dur, dst, tmp, salt):
-    """Надпись поверх затемнённого стока; без стоков — на тёмном фоне."""
+    """Надпись поверх затемнённых стоков; без стоков — на тёмном фоне."""
     q = BACKUP_QUERIES[int(hashlib.md5(salt.encode()).hexdigest(), 16) % len(BACKUP_QUERIES)]
-    src = pexels_clip(q)
-    if not src:
+    clips = pexels_all(q)
+    if not clips:
         return seg_text(text, dur, dst, tmp)
-    vf = f"{COVER},eq=brightness=-0.28:saturation=0.8," + caption_draws(text, tmp, box=True) + "," + NORM
-    run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", str(src), "-t", f"{dur:.3f}",
-         "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", str(dst)])
+    seg_cuts(clips, dur, dst, tmp, caption=text)
 
 
 # ---------- субтитры ----------
@@ -193,12 +227,20 @@ def ass_time(t):
     return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
 
 
-def make_ass(text, total, path):
-    """Субтитры по тексту сценария; время — пропорционально длине фраз."""
-    words = text.split()
-    chunks = [" ".join(words[i:i + SUB_WORDS]) for i in range(0, len(words), SUB_WORDS)]
-    weights = [len(c) + 4 for c in chunks]          # +4: паузы между фразами
-    scale = (total - 0.3) / sum(weights)
+def sentence_times(text, total):
+    """Предложения и их примерное время: пропорционально длине (паузы уже вырезаны)."""
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", text.strip()) if x]
+    w = [len(x) + 3 for x in sents]
+    k = (total - 0.2) / sum(w)
+    out, t = [], 0.1
+    for x, wi in zip(sents, w):
+        out.append((x, t, t + wi * k))
+        t += wi * k
+    return out
+
+
+def make_ass(text, total, path, hook=None):
+    """Субтитры по 1–2 слова, ключевое слово жёлтым, слово «выпрыгивает»; крючок в начале."""
     head = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -207,17 +249,40 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Main,{FONT_NAME},78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,60,60,{SUB_MARGIN_V},1
+Style: Main,{FONT_NAME},104,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,8,3,2,60,60,{SUB_MARGIN_V},1
+Style: Hook,{FONT_NAME},100,&H00000000,&H00000000,&H0000D7FF,&H0000D7FF,-1,0,0,0,100,100,0,0,3,22,0,8,70,70,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    t, lines = 0.15, []
-    for c, w in zip(chunks, weights):
-        d = w * scale
-        lines.append(f"Dialogue: 0,{ass_time(t)},{ass_time(t + d)},Main,,0,0,0,,{c}")
-        t += d
+    lines = []
+    if hook:
+        lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(min(2.2, total))},Hook,,0,0,0,,"
+                     f"{{\\fad(0,250)}}{hook}")
+    for sent, t0, t1 in sentence_times(text, total):
+        words = sent.split()
+        chunks = [words[i:i + SUB_WORDS] for i in range(0, len(words), SUB_WORDS)]
+        w = [len(" ".join(c)) + 2 for c in chunks]
+        k = (t1 - t0) / sum(w)
+        t = t0
+        for c, wi in zip(chunks, w):
+            key = max(range(len(c)), key=lambda i: len(c[i].strip(".,!?—:;")))
+            show = [("{\\c&H00D7FF&}" + x + "{\\c&HFFFFFF&}") if i == key and len(x) >= 5 else x
+                    for i, x in enumerate(c)]
+            pop = "{\\fscx80\\fscy80\\t(0,90,\\fscx100\\fscy100)}"
+            lines.append(f"Dialogue: 0,{ass_time(t)},{ass_time(t + wi * k)},Main,,0,0,0,,{pop}{' '.join(show)}")
+            t += wi * k
     Path(path).write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def prepare_voice(voice, tmp):
+    """Убрать длинные паузы, ускорить без писка, выровнять громкость."""
+    out = Path(tmp) / "voice.wav"
+    af = ("silenceremove=start_periods=1:start_threshold=-45dB:"
+          "stop_periods=-1:stop_duration=0.25:stop_threshold=-45dB:stop_silence=0.12,"
+          f"atempo={VOICE_SPEED},loudnorm=I=-14:TP=-1.5:LRA=11")
+    run(["ffmpeg", "-y", "-v", "error", "-i", str(voice), "-af", af, "-ar", "48000", str(out)])
+    return out
 
 
 # ---------- кружок ----------
@@ -249,27 +314,43 @@ def build(sc):
     if not voice:
         print(f"[{num}] нет озвучки voice/voice_{num}.*, пропускаю")
         return None
-    total = duration(voice)
-    segs = sc["segments"]
-    seg_dur = total / len(segs)
     OUT_DIR.mkdir(exist_ok=True)
     tmp = tempfile.mkdtemp(prefix=f"short{num}_")
     try:
+        voice = prepare_voice(voice, tmp)
+        total = duration(voice)
+        segs = sc["segments"]
+        # каждому кадру — свои предложения, чтобы картинка шла в такт смыслу
+        times = sentence_times(sc["voice_text"], total)
+        if len(times) >= len(segs):
+            durs = [0.0] * len(segs)
+            for j, (_, t0, t1) in enumerate(times):
+                durs[j * len(segs) // len(times)] += t1 - t0
+            durs[0] += times[0][1]
+            durs[-1] += total - sum(durs)
+        else:
+            durs = [total / len(segs)] * len(segs)
         parts = []
         for i, s in enumerate(segs):
             dst = Path(tmp) / f"p{i:02d}.mp4"
+            seg_dur = durs[i]
             kind = s["type"]
             if kind == "screen":
                 src = SCREEN_DIR / s["file"]
                 if src.exists():
                     seg_screen(src, seg_dur, dst)
                 else:
-                    print(f"[{num}] нет записи экрана {src.name}, ставлю сток с надписью")
-                    seg_text_on_stock(s.get("fallback", "…"), seg_dur, dst, tmp, f"{num}-{i}")
+                    print(f"[{num}] нет записи экрана {src.name}, ставлю сток про ИИ")
+                    q = BACKUP_QUERIES[int(hashlib.md5(f"{num}-{i}".encode()).hexdigest(), 16) % len(BACKUP_QUERIES)]
+                    clips = pexels_all(q)
+                    if clips:   # без надписи: субтитры уже говорят то же самое
+                        seg_cuts(clips, seg_dur, dst, tmp)
+                    else:
+                        seg_text(s.get("fallback", "…"), seg_dur, dst, tmp)
             elif kind == "stock":
-                src = pexels_clip(s["query"])
-                if src:
-                    seg_fill(src, seg_dur, dst)
+                clips = pexels_all(s["query"])
+                if clips:
+                    seg_cuts(clips, seg_dur, dst, tmp)
                 else:
                     print(f"[{num}] сток '{s['query']}' не найден, ставлю запасной")
                     seg_text_on_stock(s.get("fallback", "…"), seg_dur, dst, tmp, f"{num}-{i}")
@@ -284,7 +365,7 @@ def build(sc):
              "-c", "copy", str(base)])
 
         subs = Path(tmp) / "subs.ass"
-        make_ass(sc["voice_text"], total, subs)
+        make_ass(sc["voice_text"], total, subs, hook=sc.get("hook"))
 
         inputs = ["-i", str(base), "-i", str(voice)]
         fc, vlast, n = [], "[0:v]", 2
