@@ -143,9 +143,8 @@ def seg_screen(src, dur, dst):
          "-crf", "22", str(dst)])
 
 
-def seg_text(text, dur, dst, tmp):
-    """Крупная надпись на тёмном фоне: каждая строка — отдельный drawtext
-    (в ffmpeg из Ubuntu перенос строки в textfile рисуется квадратиком)."""
+def caption_draws(text, tmp, box=False):
+    """drawtext по строке (в ffmpeg из Ubuntu перенос строки в textfile рисуется квадратиком)."""
     import textwrap
     lines = []
     for part in text.split("\n"):
@@ -158,12 +157,34 @@ def seg_text(text, dur, dst, tmp):
     for i, line in enumerate(lines):
         tf = Path(tmp) / f"t_{hashlib.md5((text + str(i)).encode()).hexdigest()[:8]}.txt"
         tf.write_text(line, encoding="utf-8")
+        extra = ":box=1:boxcolor=black@0.45:boxborderw=18" if box else ""
         draws.append(f"drawtext=fontfile='{FONT_FILE}':textfile='{tf}':fontsize={size}:"
-                     f"fontcolor=white:x=(w-text_w)/2:y={top + i * step}")
-    vf = ",".join(draws + [NORM])
+                     f"fontcolor=white:x=(w-text_w)/2:y={top + i * step}{extra}")
+    return ",".join(draws)
+
+
+def seg_text(text, dur, dst, tmp):
+    """Крупная надпись на тёмном фоне (если стоков нет)."""
+    vf = caption_draws(text, tmp) + "," + NORM
     run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
          f"color=c=0x14121f:s={W}x{H}:r={FPS}:d={dur:.3f}", "-vf", vf,
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", str(dst)])
+
+
+# запасные стоки про работу за компьютером и ИИ-ботов — вместо пустого фона
+BACKUP_QUERIES = ["chatbot smartphone", "chatgpt app", "programmer laptop code",
+                  "ai chatbot", "coding laptop", "office work computer", "working on laptop"]
+
+
+def seg_text_on_stock(text, dur, dst, tmp, salt):
+    """Надпись поверх затемнённого стока; без стоков — на тёмном фоне."""
+    q = BACKUP_QUERIES[int(hashlib.md5(salt.encode()).hexdigest(), 16) % len(BACKUP_QUERIES)]
+    src = pexels_clip(q)
+    if not src:
+        return seg_text(text, dur, dst, tmp)
+    vf = f"{COVER},eq=brightness=-0.28:saturation=0.8," + caption_draws(text, tmp, box=True) + "," + NORM
+    run(["ffmpeg", "-y", "-v", "error", "-stream_loop", "-1", "-i", str(src), "-t", f"{dur:.3f}",
+         "-vf", vf, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", str(dst)])
 
 
 # ---------- субтитры ----------
@@ -243,17 +264,17 @@ def build(sc):
                 if src.exists():
                     seg_screen(src, seg_dur, dst)
                 else:
-                    print(f"[{num}] нет записи экрана {src.name}, ставлю надпись")
-                    seg_text(s.get("fallback", "…"), seg_dur, dst, tmp)
+                    print(f"[{num}] нет записи экрана {src.name}, ставлю сток с надписью")
+                    seg_text_on_stock(s.get("fallback", "…"), seg_dur, dst, tmp, f"{num}-{i}")
             elif kind == "stock":
                 src = pexels_clip(s["query"])
                 if src:
                     seg_fill(src, seg_dur, dst)
                 else:
-                    print(f"[{num}] сток '{s['query']}' не найден, ставлю надпись")
-                    seg_text(s.get("fallback", "…"), seg_dur, dst, tmp)
+                    print(f"[{num}] сток '{s['query']}' не найден, ставлю запасной")
+                    seg_text_on_stock(s.get("fallback", "…"), seg_dur, dst, tmp, f"{num}-{i}")
             else:
-                seg_text(s["text"], seg_dur, dst, tmp)
+                seg_text_on_stock(s["text"], seg_dur, dst, tmp, f"{num}-{i}")
             parts.append(dst)
 
         lst = Path(tmp) / "list.txt"
