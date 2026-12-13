@@ -4,10 +4,10 @@
     "voice_text": "Три часа ночи. Я сплю. А мой бот только что принял заявку, ответил клиенту и записал всё в таблицу. Утром я просто открываю список готовых заказов. Такой бот собирается за один день и стоит дешевле, чем месяц работы администратора. Хотите такой же для своего бизнеса — ссылка в профиле.",
     "segments": [
       {"type": "stock", "query": "night city", "fallback": "3:00 ночи"},
-      {"type": "stock", "query": "bedroom night lamp", "fallback": "Я сплю"},
+      {"type": "stock", "query": "chatgpt", "fallback": "Я сплю"},
       {"type": "screen", "file": "bot_reply.mp4", "fallback": "Бот отвечает клиенту"},
       {"type": "screen", "file": "sheet_row.mp4", "fallback": "Заявка уже в таблице"},
-      {"type": "stock", "query": "morning coffee laptop window", "fallback": "Утро. Заказы готовы"},
+      {"type": "stock", "query": "woman working laptop", "fallback": "Утро. Заказы готовы"},
       {"type": "text", "text": "Бот за 1 день"}
     ],
     "caption": "Мой сотрудник не спит и не просит зарплату 🤖 #автоматизация #телеграмбот #бизнес #ии"
@@ -16,10 +16,10 @@
     "id": 2,
     "voice_text": "Я перестала публиковать посты вручную. Пишу текст один раз, и он сам выходит в Telegram, YouTube и Threads. В нужное время, без моего участия. Это экономит мне около часа каждый день. Как это устроено — покажу в следующих видео. Подпишитесь, чтобы не пропустить.",
     "segments": [
-      {"type": "stock", "query": "laptop desk night", "fallback": "Посты вручную?"},
+      {"type": "stock", "query": "working on laptop", "fallback": "Посты вручную?"},
       {"type": "screen", "file": "autopost.mp4", "fallback": "Одна кнопка"},
       {"type": "screen", "file": "autopost_result.mp4", "fallback": "Telegram · YouTube · Threads"},
-      {"type": "stock", "query": "clock time lapse", "fallback": "Без моего участия"},
+      {"type": "stock", "query": "social media app phone", "fallback": "Без моего участия"},
       {"type": "text", "text": "−1 час рутины\nв день"}
     ],
     "caption": "Один текст → все соцсети. #автопостинг #контент #автоматизация"
@@ -33,7 +33,7 @@
       {"type": "screen", "file": "render.mp4", "fallback": "Render — сервер"},
       {"type": "screen", "file": "github_actions.mp4", "fallback": "GitHub Actions — расписание"},
       {"type": "screen", "file": "gemini_bot.mp4", "fallback": "Gemini — мозги"},
-      {"type": "stock", "query": "modern office desk", "fallback": "Ссылка в профиле"}
+      {"type": "stock", "query": "programmer laptop code", "fallback": "Ссылка в профиле"}
     ],
     "caption": "Бесплатный стек для автоматизации. Сохраните, чтобы не потерять. #нокод #ии #бизнесавтоматизация"
   },
@@ -42,7 +42,7 @@
     "voice_text": "Салоны красоты теряют до трети клиентов по одной простой причине: клиент забыл о записи. Администратор не успевает всех обзвонить. А бот присылает напоминание за день и за два часа, и клиент подтверждает одной кнопкой. Пустых окошек становится заметно меньше. Хотите так же — ссылка в профиле.",
     "segments": [
       {"type": "stock", "query": "empty salon chair", "fallback": "Клиент не пришёл"},
-      {"type": "stock", "query": "phone ringing desk", "fallback": "Обзвон не успевают"},
+      {"type": "stock", "query": "chatbot smartphone", "fallback": "Обзвон не успевают"},
       {"type": "screen", "file": "reminder.mp4", "fallback": "Напоминание от бота"},
       {"type": "stock", "query": "salon scissors comb", "fallback": "Меньше пустых окошек"}
     ],
@@ -52,7 +52,7 @@
     "id": 5,
     "voice_text": "Это видео наполовину сделал искусственный интеллект. Он подобрал кадры, наложил субтитры и сам опубликовал ролик в нескольких соцсетях. От меня — только голос. Так можно вести контент для любого бизнеса, не нанимая монтажёра. Хотите контент-завод для своего бренда — ссылка в профиле.",
     "segments": [
-      {"type": "stock", "query": "abstract digital network", "fallback": "Это видео сделал ИИ"},
+      {"type": "stock", "query": "artificial intelligence robot", "fallback": "Это видео сделал ИИ"},
       {"type": "screen", "file": "out_folder.mp4", "fallback": "Кадры, субтитры, публикация"},
       {"type": "screen", "file": "pipeline_logs.mp4", "fallback": "Всё автоматически"},
       {"type": "stock", "query": "microphone smartphone", "fallback": "От меня — только голос"}
@@ -66,7 +66,7 @@
       {"type": "text", "text": "3 задачи\nдля бота"},
       {"type": "screen", "file": "bot_to_sheet.mp4", "fallback": "1. Заявки → таблица"},
       {"type": "screen", "file": "bot_faq.mp4", "fallback": "2. Ответы на вопросы"},
-      {"type": "stock", "query": "phone notifications", "fallback": "3. Рассылки"},
+      {"type": "stock", "query": "ai chatbot", "fallback": "3. Рассылки"},
       {"type": "text", "text": "А вы что\nотдали бы?"}
     ],
     "caption": "Сохраните себе список 👇 #бизнес #автоматизация #предприниматель"
@@ -75,7 +75,7 @@
     "id": 7,
     "voice_text": "Вот так менеджер переносит заявки вручную: скопировал, вставил, проверил, отправил. Пять минут на каждую. А вот то же самое через автоматизацию: заявка пришла — и через секунду уже в таблице, в CRM и у менеджера в Telegram. Разница — часы в неделю. Посчитать вашу экономию — ссылка в профиле.",
     "segments": [
-      {"type": "stock", "query": "messy office desk papers", "fallback": "ДО"},
+      {"type": "stock", "query": "office work computer", "fallback": "ДО"},
       {"type": "screen", "file": "n8n_flow.mp4", "fallback": "ПОСЛЕ"},
       {"type": "screen", "file": "tg_notify.mp4", "fallback": "Уведомление в Telegram"},
       {"type": "text", "text": "5 минут → 1 секунда"}
@@ -86,7 +86,7 @@
     "id": 8,
     "voice_text": "Собираю Telegram-бота быстрее, чем вы допьёте кофе. Создаю бота, подключаю к нему искусственный интеллект, загружаю на сервер. Готово — он отвечает клиентам сам. Конечно, для бизнеса настройка глубже, но основа именно такая. Хотите своего — ссылка в профиле.",
     "segments": [
-      {"type": "stock", "query": "coffee cup close up", "fallback": "Пока вы пьёте кофе"},
+      {"type": "stock", "query": "coding laptop", "fallback": "Пока вы пьёте кофе"},
       {"type": "screen", "file": "build_bot_fast.mp4", "fallback": "BotFather → код → сервер"},
       {"type": "screen", "file": "bot_first_reply.mp4", "fallback": "Бот отвечает сам"},
       {"type": "text", "text": "60 секунд"}
@@ -98,7 +98,7 @@
     "voice_text": "Вы пользуетесь ChatGPT, а времени больше не стало? Потому что вы с ним просто разговариваете. Каждый раз копируете, вставляете, переписываете. Реальная экономия начинается, когда ИИ встроен в процесс: он сам получает данные, сам отвечает и сам сохраняет результат. Именно это я и настраиваю. Подробности — в профиле.",
     "segments": [
       {"type": "screen", "file": "chat_copy_paste.mp4", "fallback": "Копировать. Вставить. Повторить."},
-      {"type": "stock", "query": "computer screen code dark", "fallback": "Времени больше не стало"},
+      {"type": "stock", "query": "chatgpt laptop", "fallback": "Времени больше не стало"},
       {"type": "screen", "file": "bot_auto.mp4", "fallback": "ИИ внутри процесса"},
       {"type": "text", "text": "Не болтать с ИИ,\nа встроить его"}
     ],
@@ -108,9 +108,9 @@
     "id": 10,
     "voice_text": "Давайте игру. Напишите в комментариях одну задачу, которая отнимает у вас больше всего времени на работе. А я отвечу, как её можно автоматизировать. Лучшие ответы разберу в отдельных видео. Пишите — я читаю все.",
     "segments": [
-      {"type": "stock", "query": "paperwork pile", "fallback": "Какая рутина вас съедает?"},
+      {"type": "stock", "query": "typing laptop", "fallback": "Какая рутина вас съедает?"},
       {"type": "text", "text": "Напишите свою\nрутину"},
-      {"type": "stock", "query": "smartphone notifications", "fallback": "Пишите в комментариях"},
+      {"type": "stock", "query": "chatgpt app", "fallback": "Пишите в комментариях"},
       {"type": "screen", "file": "n8n_closeup.mp4", "fallback": "Разберу каждую задачу"}
     ],
     "caption": "Разберу каждую задачу. #автоматизация #бизнес #вопрос"

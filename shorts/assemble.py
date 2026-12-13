@@ -94,11 +94,20 @@ def pexels_clip(query):
     if r.status_code != 200:
         print(f"Pexels ответил {r.status_code}: {r.text[:200]}")
         return None
+    videos = r.json().get("videos", [])
+    portrait = True
+    if not videos:   # вертикальных нет — берём горизонтальные, кадр обрежется по центру
+        r = requests.get("https://api.pexels.com/videos/search",
+                         params={"query": query, "per_page": 6},
+                         headers={"Authorization": key}, timeout=30)
+        videos = r.json().get("videos", []) if r.status_code == 200 else []
+        portrait = False
     saved = []
-    for i, v in enumerate(r.json().get("videos", [])[:3]):
+    for i, v in enumerate(videos[:3]):
         files = [f for f in v["video_files"]
-                 if f.get("height") and f.get("width") and f["height"] >= f["width"]
-                 and f["height"] >= 1280 and f.get("file_type") == "video/mp4"]
+                 if f.get("height") and f.get("width") and f.get("file_type") == "video/mp4"
+                 and ((portrait and f["height"] >= f["width"] and f["height"] >= 1280)
+                      or (not portrait and f["height"] >= 720))]
         if not files:
             continue
         best = min(files, key=lambda f: abs(f["height"] - H))
