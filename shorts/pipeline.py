@@ -296,6 +296,9 @@ PLATFORMS = [
 
 def publish():
     st = load_state()
+    if st.get("paused"):
+        print("публикация на паузе (state.json: paused=true)")
+        return
     if not st["queue"]:
         say("Очередь пуста: пришлите новые озвучки боту.")
         return
