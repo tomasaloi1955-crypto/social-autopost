@@ -186,6 +186,7 @@ def intake():
             continue
 
     # сборка: всё, у чего есть озвучка, но ещё нет готового ролика
+    built, failed = [], []
     for sc in scs:
         n = sc["id"]
         if has_voice(n) and not (assemble.OUT_DIR / f"video_{n:02d}.mp4").exists():
@@ -193,9 +194,16 @@ def intake():
                 assemble.build(sc)
                 st["queue"] = [x for x in st["queue"] if x["id"] != n]
                 st["queue"].append({"id": n, "done": []})
-                say(f"Ролик №{n} собран и стоит в очереди на публикацию.")
+                built.append(str(n))
             except Exception as e:
-                say(f"Ролик №{n} не собрался: {e}")
+                failed.append(f"№{n}: {e}")
+    if built or failed:   # один отчёт за запуск, а не сообщение на каждый ролик
+        lines = []
+        if built:
+            lines.append("Собраны ролики № " + ", ".join(built) + f". В очереди: {len(st['queue'])}.")
+        if failed:
+            lines.append("Не собрались: " + "; ".join(failed))
+        say("\n".join(lines))
     save_state(st)
 
 
