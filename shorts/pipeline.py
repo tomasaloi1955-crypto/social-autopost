@@ -352,9 +352,29 @@ def check():
             fh.write(f"work={'yes' if work else 'no'}\n")
 
 
+def whoami():
+    """Проверка подключений без публикации: какие аккаунты стоят за токенами."""
+    def show(name, fn):
+        try:
+            print(f"{name}: {fn()}")
+        except Exception as e:
+            print(f"{name}: ОШИБКА {str(e)[:200]}")
+    show("telegram-бот", lambda: "@" + tg("getMe")["username"])
+    if env("TG_CHANNEL_ID"):
+        show("telegram-канал", lambda: tg("getChat", chat_id=env("TG_CHANNEL_ID")).get("title"))
+    if env("IG_TOKEN"):
+        show("instagram", lambda: requests.get("https://graph.instagram.com/v21.0/me",
+             params={"fields": "username,account_type", "access_token": env("IG_TOKEN")}, timeout=30).json())
+    if env("THREADS_TOKEN"):
+        show("threads", lambda: requests.get("https://graph.threads.net/v1.0/me",
+             params={"fields": "username", "access_token": env("THREADS_TOKEN")}, timeout=30).json())
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
-    if mode == "check":
+    if mode == "whoami":
+        whoami()
+    elif mode == "check":
         check()
     elif mode == "run":
         intake()
