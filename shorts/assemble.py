@@ -45,7 +45,7 @@ AVATAR_ZOOM = float(os.environ.get("AVATAR_ZOOM", "1.15"))  # приближен
 
 SUB_WORDS = 2              # слов в одной строке субтитров (стиль блогеров)
 SUB_MARGIN_V = 760         # высота субтитров от низа кадра
-VOICE_SPEED = float(os.environ.get("VOICE_SPEED", "1.2"))  # ускорение голоса без изменения тона
+VOICE_SPEED = float(os.environ.get("VOICE_SPEED", "1.3"))  # ускорение голоса без изменения тона
 CUT = 2.4                  # смена кадра примерно каждые N секунд
 ZOOM = 0.10                # плавный наезд камеры на 10% за кадр
 MUSIC_VOLUME = 0.10
