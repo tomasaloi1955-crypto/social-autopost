@@ -51,11 +51,16 @@ jobs:
       - name: Запуск
         if: steps.check.outputs.work == 'yes'
         env:
-          TG_CHANNEL_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          IG_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
-          IG_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
-          THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
-          THREADS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          # выключено до переподключения:
+          # TG_CHANNEL_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # выключено до переподключения:
+          # IG_USER_ID: ${{ secrets.INSTAGRAM_USER_ID }}
+          # выключено до переподключения:
+          # IG_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          # выключено до переподключения:
+          # THREADS_USER_ID: ${{ secrets.THREADS_USER_ID }}
+          # выключено до переподключения:
+          # THREADS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
           # добавить в секреты этого репозитория:
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY || vars.PEXELS_API_KEY || secrets.PIXELS_API_KEY || secrets.PEXELS_KEY || secrets.PEXELS }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
