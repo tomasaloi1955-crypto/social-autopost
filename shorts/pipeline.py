@@ -66,7 +66,19 @@ def scenarios():
 def tg(method, **kw):
     token = env("TG_BOT_TOKEN")
     files = kw.pop("files", None)
-    r = requests.post(f"https://api.telegram.org/bot{token}/{method}", data=kw, files=files, timeout=120)
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    # Чтение (getMe, getUpdates, getFile) повторяем при обрыве связи: 17 дек запуск упал
+    # из-за одного "Connection reset by peer". Отправку не повторяем, чтобы не было дублей.
+    tries = 3 if method.startswith("get") and not files else 1
+    for attempt in range(1, tries + 1):
+        try:
+            r = requests.post(url, data=kw, files=files, timeout=120)
+            break
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            if attempt == tries:
+                raise
+            print(f"Telegram {method}: обрыв связи ({e.__class__.__name__}), повтор {attempt}/{tries - 1}")
+            time.sleep(5 * attempt)
     data = r.json()
     if not data.get("ok"):
         raise RuntimeError(f"Telegram {method}: {data}")
